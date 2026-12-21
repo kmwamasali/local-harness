@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 
 function createWindow() {
@@ -32,6 +33,30 @@ ipcMain.handle('ollama:chat', async (_event, { model, messages }) => {
   });
   if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}`);
   return response.json();
+});
+
+ipcMain.handle('training:list-scripts', async () => {
+  const dir = path.join(app.getPath('userData'), 'custom-training-scripts');
+  await fs.mkdir(dir, { recursive: true });
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  return entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.py'))
+    .map((entry) => ({ name: entry.name, path: path.join(dir, entry.name) }));
+});
+
+ipcMain.handle('training:add-script', async () => {
+  const result = await dialog.showOpenDialog({
+    title: 'Add a post-training Python script',
+    properties: ['openFile'],
+    filters: [{ name: 'Python scripts', extensions: ['py'] }],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  const source = result.filePaths[0];
+  const dir = path.join(app.getPath('userData'), 'custom-training-scripts');
+  await fs.mkdir(dir, { recursive: true });
+  const safeName = path.basename(source).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const destination = path.join(dir, safeName);
+  await fs.copyFile(source, destination);
+  return { name: safeName, path: destination };
 });
 
 app.whenReady().then(() => {
