@@ -43,6 +43,8 @@ This laptop has 16 GB system RAM and an Intel Core i5-8365U. Start with a small 
 
 The included runner is an experimental GRPO LoRA example. It trains against a simple exact-answer reward from JSONL `prompt`/`target` rows. GRPO generates multiple answers per prompt, so even a small model can run very slowly on this CPU. The 3B and 14B models are not realistic training targets for this laptop. The Intel integrated GPU is not assumed to accelerate training.
 
+In **Settings → Post-training**, use **Add .py script** to copy a custom Python script into NodeDesk's per-user `custom-training-scripts` folder, then select it from the script menu. Custom scripts should accept the same command-line options as the built-in runner: `--model`, `--data`, and `--output`. The app prepares the command for PowerShell; it does not execute arbitrary custom scripts itself.
+
 Create a Python environment and install CPU PyTorch plus the runner packages:
 
 ```powershell

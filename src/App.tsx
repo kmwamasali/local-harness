@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 type Model = { name: string; size: number; modified_at?: string };
 type Message = { role: "user" | "assistant"; content: string };
 type Page = "chat" | "settings";
+type TrainingScript = { name: string; path: string };
 
 const bytes = (n: number) => n >= 1_000_000_000 ? `${(n / 1_000_000_000).toFixed(1)} GB` : `${(n / 1_000_000).toFixed(0)} MB`;
 
@@ -18,6 +19,8 @@ export default function App() {
   const [chatError, setChatError] = useState("");
   const [trainingModel, setTrainingModel] = useState("Qwen/Qwen2.5-0.5B-Instruct");
   const [datasetPath, setDatasetPath] = useState("training\\example.jsonl");
+  const [trainingScripts, setTrainingScripts] = useState<TrainingScript[]>([]);
+  const [selectedScript, setSelectedScript] = useState("builtin");
   const [trainingStatus, setTrainingStatus] = useState("Training runs are managed separately from chat.");
   const bottom = useRef<HTMLDivElement>(null);
   const selected = useMemo(() => models.find((model) => model.name === activeModel), [models, activeModel]);
@@ -37,6 +40,7 @@ export default function App() {
   }
 
   useEffect(() => { void refreshModels(); }, []);
+  useEffect(() => { void window.nodeDesk?.listTrainingScripts().then(setTrainingScripts).catch(() => {}); }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
 
   function chooseModel(name: string) {
@@ -57,6 +61,23 @@ export default function App() {
     } catch (error) {
       setChatError(error instanceof Error ? error.message : "The model request failed.");
     } finally { setBusy(false); }
+  }
+
+  async function addTrainingScript() {
+    try {
+      const script = await window.nodeDesk?.addTrainingScript();
+      if (!script) return;
+      setTrainingScripts((existing) => [...existing.filter((item) => item.name !== script.name), script]);
+      setSelectedScript(script.path);
+      setTrainingStatus(`Added ${script.name}. It is selected for the next training command.`);
+    } catch (error) {
+      setTrainingStatus(error instanceof Error ? error.message : "Could not add the script.");
+    }
+  }
+
+  function prepareTrainingCommand() {
+    const script = selectedScript === "builtin" ? "training\\train_grpo.py" : selectedScript;
+    setTrainingStatus(`python "${script}" --model "${trainingModel}" --data "${datasetPath}" --output "runs\\my-training-run"`);
   }
 
   return <main className="flex h-screen min-h-[560px] bg-[#0b100f] text-[#e8efec]">
@@ -85,7 +106,7 @@ export default function App() {
       </section>
     </> : <section className="min-w-0 flex-1 overflow-y-auto"><header className="sticky top-0 z-10 flex h-[76px] items-center border-b border-white/8 bg-[#0b100f]/95 px-6"><div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">NodeDesk</p><h1 className="mt-1 text-lg font-semibold">Settings</h1></div></header><div className="mx-auto max-w-3xl space-y-7 p-6 md:p-10">
       <section className="rounded-2xl border border-white/8 bg-[#111816] p-5 md:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">Inference model</h2><p className="mt-1 text-sm text-white/45">Choose an installed model for chat. Training and chat use separate workflows.</p></div><button onClick={() => void refreshModels()} disabled={loadingModels} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-white/75 disabled:opacity-40">{loadingModels ? "Refreshing…" : "Refresh models"}</button></div>{ollamaError && <p className="mt-4 rounded-xl border border-rose-300/15 bg-rose-300/5 p-3 text-sm text-rose-200">{ollamaError}</p>}<label className="mt-5 block text-xs font-medium text-white/55">Completed local models</label><select value={activeModel} onChange={(e) => chooseModel(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none"><option value="">Select a model…</option>{models.map((model) => <option key={model.name} value={model.name}>{model.name} · {bytes(model.size)}</option>)}</select>{selected ? <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-300/5 p-3"><span className="text-sm text-emerald-200">Selected and ready for chat</span><button onClick={() => { setPage("chat"); setMessages([]); }} className="rounded-lg bg-emerald-400 px-3 py-2 text-xs font-semibold text-[#092016]">Open chat</button></div> : <p className="mt-3 text-xs text-white/40">Only models already downloaded in Ollama appear here. Use `ollama pull &lt;model-tag&gt;` to add one.</p>}</section>
-      <section className="rounded-2xl border border-white/8 bg-[#111816] p-5 md:p-6"><h2 className="font-semibold">Post-training</h2><p className="mt-1 text-sm leading-6 text-white/45">Training has its own model, dataset, and output. It does not run from a chat message. This laptop is configured for a small CPU experiment.</p><label className="mt-5 block text-xs font-medium text-white/55">Source checkpoint (Hugging Face ID or local Transformers folder)</label><input value={trainingModel} onChange={(e) => setTrainingModel(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none" /><label className="mt-4 block text-xs font-medium text-white/55">Training dataset (JSONL with prompt and target)</label><input value={datasetPath} onChange={(e) => setDatasetPath(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none" /><div className="mt-4 rounded-xl border border-amber-200/10 bg-amber-200/5 p-3 text-xs leading-5 text-amber-100/75">GRPO on CPU may take a long time. The Ollama model tag selected above is for inference; training needs source checkpoint weights and tokenizer. The runner saves an adapter, which is not yet converted for Ollama.</div><div className="mt-4 flex flex-wrap items-center gap-3"><button onClick={() => setTrainingStatus(`Runner command: python training\\train_grpo.py --model ${trainingModel} --data ${datasetPath} --output runs\\my-grpo-run`)} className="rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-4 py-2.5 text-sm text-emerald-100">Prepare training command</button><span className="text-xs text-white/45">{trainingStatus}</span></div><p className="mt-3 text-xs text-white/35">Training is currently launched from PowerShell; this button prepares the command only.</p></section>
+      <section className="rounded-2xl border border-white/8 bg-[#111816] p-5 md:p-6"><h2 className="font-semibold">Post-training</h2><p className="mt-1 text-sm leading-6 text-white/45">Training has its own model, dataset, and output. It does not run from a chat message. This laptop is configured for a small CPU experiment.</p><label className="mt-5 block text-xs font-medium text-white/55">Source checkpoint (Hugging Face ID or local Transformers folder)</label><input value={trainingModel} onChange={(e) => setTrainingModel(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none" /><label className="mt-4 block text-xs font-medium text-white/55">Training dataset (JSONL with prompt and target)</label><input value={datasetPath} onChange={(e) => setDatasetPath(e.target.value)} className="mt-2 w-full rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none" /><label className="mt-4 block text-xs font-medium text-white/55">Post-training script</label><div className="mt-2 flex gap-2"><select value={selectedScript} onChange={(e) => setSelectedScript(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#1a2420] px-3 py-3 text-sm outline-none"><option value="builtin">NodeDesk GRPO LoRA runner</option>{trainingScripts.map((script) => <option key={script.path} value={script.path}>{script.name}</option>)}</select><button onClick={() => void addTrainingScript()} className="shrink-0 rounded-xl border border-white/10 px-3 text-xs text-white/75">Add .py script</button></div><p className="mt-2 text-xs text-white/35">Selected scripts are copied into NodeDesk’s custom-training-scripts folder. They can be selected here and receive the same command-line arguments.</p><div className="mt-4 rounded-xl border border-amber-200/10 bg-amber-200/5 p-3 text-xs leading-5 text-amber-100/75">GRPO on CPU may take a long time. The Ollama model tag selected above is for inference; training needs source checkpoint weights and tokenizer. The runner saves an adapter, which is not yet converted for Ollama.</div><div className="mt-4 flex flex-col gap-3"><button onClick={prepareTrainingCommand} className="w-fit rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-4 py-2.5 text-sm text-emerald-100">Prepare training command</button><code className="break-all rounded-xl bg-black/20 p-3 text-xs leading-5 text-white/55">{trainingStatus}</code></div><p className="mt-3 text-xs text-white/35">Training is currently launched from PowerShell; this button prepares the command only.</p></section>
       <section className="rounded-2xl border border-white/8 bg-[#111816] p-5 md:p-6"><h2 className="font-semibold">Ollama connection</h2><p className="mt-1 text-sm text-white/45">Local API endpoint: <code className="text-emerald-200">http://127.0.0.1:11434</code></p><p className="mt-3 text-xs text-white/35">Make sure Ollama is running, then refresh the model list.</p></section>
     </div></section>}
   </main>;
