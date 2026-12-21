@@ -1,70 +1,69 @@
 # NodeDesk
 
-NodeDesk is a Tauri desktop shell for local AI agents. It connects to the locally installed Ollama service over HTTP and streams chat responses to the UI over Tauri IPC.
+NodeDesk is an open-source local model desktop starter. Electron provides the Windows desktop shell, Ollama serves downloaded models for inference, and a separate Python runner provides an experimental CPU LoRA/GRPO training path.
 
 ## Project layout
 
 ```text
-.
-├── README.md
-├── package.json                   # React/TypeScript frontend scripts and dependencies
-├── src/                            # React presentation layer
-│   ├── App.tsx                     # Three-pane desktop shell starter
-│   ├── main.tsx
-│   └── index.css                   # Tailwind CSS entry point
-├── src-tauri/
-│   ├── Cargo.toml
-│   ├── tauri.conf.json
-│   └── src/
-│       ├── main.rs
-│       ├── lib.rs
-│       ├── commands/               # Tauri IPC commands
-│       └── inference/              # Engine manager and backend adapter
-└── migrations/
-    └── 0001_initial.sql            # Contacts, agents, chats, messages, shared memory
+electron/                 Electron main process and isolated preload bridge
+src/                      React + TypeScript + Tailwind UI
+training/                 Python GRPO runner and example JSONL data
+migrations/               SQLite schema for agents, chats, and shared memory
 ```
 
-## Current scope
+## Run the desktop app on Windows
 
-The Ollama chat adapter is wired to the local default endpoint at `http://127.0.0.1:11434`. The model field accepts an installed Ollama tag such as `qwen2.5-coder:3b`. Chat history, model management UI, voice, downloads, and Git history are subsequent modules.
+Install Node.js (LTS), npm, and Ollama. Rust/Cargo is not required.
 
-## Run NodeDesk in development
-
-### Prerequisites
-
-- Node.js and npm
-- Rust stable with Cargo
-- The platform prerequisites for Tauri v2 (WebView2 on Windows; see the [Tauri prerequisites guide](https://v2.tauri.app/start/prerequisites/))
-- Ollama installed and running locally, with at least one model available
-
-### Start Ollama
-
-Start the Ollama app/service. On Windows, launching Ollama normally keeps its local API available in the background. Check that the service responds and list installed models:
+Make sure Ollama is running and the local API responds:
 
 ```powershell
 ollama list
 Invoke-RestMethod http://127.0.0.1:11434/api/tags
 ```
 
-If a model is missing, download it once with `ollama pull <model-tag>`, for example:
-
-```powershell
-ollama pull qwen2.5-coder:3b
-```
-
-### Install and launch NodeDesk
-
-From the repository root:
+From this project directory:
 
 ```powershell
 npm install
-npm run tauri dev
+npm run electron:dev
 ```
 
-This starts Vite and opens the Tauri desktop window. The Rust backend connects to `http://127.0.0.1:11434`; the model tag sent to the backend must match a tag shown by `ollama list` (for example, `qwen2.5-coder:14b`). The current UI is a presentation starter and does not yet expose model selection or wire its message composer to the streaming command.
+The Electron app opens the React UI. Its main process can list Ollama models and send non-streaming chat requests over Ollama's local API. The current UI remains a visual starter; its controls are not yet connected to those methods.
 
-To build the frontend bundle only:
+To build a Windows installer after the app works in development:
 
 ```powershell
-npm run build
+npm run dist
 ```
+
+## Training experiment (CPU)
+
+This laptop has 16 GB system RAM and an Intel Core i5-8365U. Start with a small Hugging Face Transformers checkpoint such as Qwen2.5 0.5B Instruct. The existing `qwen2.5:0.5b` Ollama package is for inference and is not itself a training checkpoint. Use a compatible Hugging Face model ID or local Transformers-format checkpoint for training.
+
+The included runner is an experimental GRPO LoRA example. It trains against a simple exact-answer reward from JSONL `prompt`/`target` rows. GRPO generates multiple answers per prompt, so even a small model can run very slowly on this CPU. The 3B and 14B models are not realistic training targets for this laptop. The Intel integrated GPU is not assumed to accelerate training.
+
+Create a Python environment and install CPU PyTorch plus the runner packages:
+
+```powershell
+py -3.11 -m venv .venv-training
+.\.venv-training\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r training\requirements-cpu.txt
+```
+
+Run the tiny example:
+
+```powershell
+python training\train_grpo.py --model Qwen/Qwen2.5-0.5B-Instruct --data training\example.jsonl --steps 2 --generations 2 --output runs\qwen-grpo-test
+```
+
+Replace the example dataset with your own JSONL file. Each line must have a `prompt` and a `target`. The script saves a LoRA adapter under the output directory. That adapter is not automatically installed into Ollama; model merging and export/conversion into an Ollama-compatible format are not implemented yet.
+
+## Current limits
+
+- The chat UI is not yet wired to the Electron Ollama bridge.
+- The trainer is a command-line experiment, not yet launched or monitored from the UI.
+- The GRPO reward example is only a demonstration; useful RL requires a carefully designed reward and evaluation set.
+- No model download, checkpoint conversion, adapter merge, cancellation, or training progress UI is included yet.

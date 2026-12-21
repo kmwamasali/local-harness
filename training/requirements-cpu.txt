@@ -1,0 +1,6 @@
+# CPU-only baseline for Windows. Install the PyTorch CPU wheel first as described in README.
+transformers>=4.57,<6
+trl>=0.27,<1
+peft>=0.18,<1
+datasets>=4,<5
+accelerate>=1.12,<2
