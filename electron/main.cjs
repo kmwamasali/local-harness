@@ -26,10 +26,37 @@ ipcMain.handle('ollama:list', async () => {
   return response.json();
 });
 
-ipcMain.handle('ollama:chat', async (_event, { model, messages }) => {
+ipcMain.handle('ollama:running', async () => {
+  const response = await fetch('http://127.0.0.1:11434/api/ps');
+  if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}`);
+  return response.json();
+});
+
+ipcMain.handle('ollama:load', async (_event, model) => {
+  const response = await fetch('http://127.0.0.1:11434/api/generate', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model, prompt: '', stream: false, keep_alive: '30m' }),
+  });
+  if (!response.ok) throw new Error(`Could not load ${model}: HTTP ${response.status}`);
+  return response.json();
+});
+
+ipcMain.handle('ollama:unload', async (_event, model) => {
+  const response = await fetch('http://127.0.0.1:11434/api/generate', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model, prompt: '', stream: false, keep_alive: 0 }),
+  });
+  if (!response.ok) throw new Error(`Could not unload ${model}: HTTP ${response.status}`);
+  return response.json();
+});
+
+ipcMain.handle('ollama:chat', async (_event, { model, messages, systemPrompt, temperature }) => {
+  const chatMessages = systemPrompt?.trim()
+    ? [{ role: 'system', content: systemPrompt.trim() }, ...messages]
+    : messages;
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model, messages, stream: false }),
+    body: JSON.stringify({ model, messages: chatMessages, stream: false, keep_alive: '30m', options: { temperature } }),
   });
   if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}`);
   return response.json();

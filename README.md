@@ -29,7 +29,7 @@ npm install
 npm run electron:dev
 ```
 
-The Electron app opens the React UI. Its main process can list Ollama models and send non-streaming chat requests over Ollama's local API. The current UI remains a visual starter; its controls are not yet connected to those methods.
+The Electron app opens the React UI. The left panel lists agent names only. Chat history and the new-context button stay in the chat header. General Settings lets you create named agent profiles, assign each a different Ollama model and role prompt, load or unload several models, and set which agent new chats use. Each conversation context keeps its own history and can override model settings. Chats send inference requests through Ollama's local API; separate chats can generate independently.
 
 To build a Windows installer after the app works in development:
 
