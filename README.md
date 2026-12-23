@@ -31,6 +31,8 @@ npm run electron:dev
 
 The Electron app opens the React UI. The left panel lists agent names only. Chat history and the new-context button stay in the chat header. General Settings lets you create named agent profiles, assign each a different Ollama model and role prompt, load or unload several models, and set which agent new chats use. Each conversation context keeps its own history and can override model settings. Chats send inference requests through Ollama's local API; separate chats can generate independently.
 
+To use Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/app/apikey), then open **General settings → Gemini API** and save the key. NodeDesk stores it with Electron's OS-protected storage and lists models available to that key. Choose the Gemini provider and model in an agent profile. Gemini requests use the cloud API and need an internet connection; they do not download model weights.
+
 To build a Windows installer after the app works in development:
 
 ```powershell

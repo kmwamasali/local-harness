@@ -1,6 +1,32 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+
+const geminiKeyPath = () => path.join(app.getPath('userData'), 'gemini-api-key.enc');
+async function readGeminiKey() {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable.');
+  try { return safeStorage.decryptString(await fs.readFile(geminiKeyPath())); }
+  catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
+}
+
+ipcMain.handle('gemini:status', async () => ({ configured: !!(await readGeminiKey()) }));
+
+ipcMain.handle('gemini:save-key', async (_event, key) => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable.');
+  const value = String(key ?? '').trim();
+  if (!value) { await fs.rm(geminiKeyPath(), { force: true }); return { configured: false }; }
+  await fs.writeFile(geminiKeyPath(), safeStorage.encryptString(value));
+  return { configured: true };
+});
+
+ipcMain.handle('gemini:list-models', async () => {
+  const key = await readGeminiKey();
+  if (!key) throw new Error('Add a Gemini API key in General settings first.');
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.message ?? `Gemini returned HTTP ${response.status}`);
+  return { models: (data.models ?? []).filter((model) => model.supportedGenerationMethods?.includes('generateContent')).map((model) => ({ name: model.name, displayName: model.displayName })) };
+});
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -50,7 +76,22 @@ ipcMain.handle('ollama:unload', async (_event, model) => {
   return response.json();
 });
 
-ipcMain.handle('ollama:chat', async (_event, { model, messages, systemPrompt, temperature }) => {
+ipcMain.handle('ollama:chat', async (_event, { provider, model, messages, systemPrompt, temperature }) => {
+  if (provider === 'gemini') {
+    const key = await readGeminiKey();
+    if (!key) throw new Error('Add a Gemini API key in General settings first.');
+    const modelPath = model.replace(/^models\//, '');
+    const contents = messages.map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] }));
+    const body = { contents, generationConfig: { temperature } };
+    if (systemPrompt?.trim()) body.systemInstruction = { parts: [{ text: systemPrompt.trim() }] };
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelPath)}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message ?? `Gemini returned HTTP ${response.status}`);
+    const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? '';
+    return { message: { content: text } };
+  }
   const chatMessages = systemPrompt?.trim()
     ? [{ role: 'system', content: systemPrompt.trim() }, ...messages]
     : messages;
